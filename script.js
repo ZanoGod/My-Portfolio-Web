@@ -11,9 +11,7 @@ const scrollTopButton = document.querySelector(".scroll-top");
 const viewQrButton = document.querySelector("#view-qr-button");
 const qrModal = document.querySelector("#resume-qr-modal");
 const closeQrButton = document.querySelector("#close-qr-button");
-const reduceMotion = window.matchMedia(
-  "(prefers-reduced-motion: reduce)",
-).matches;
+const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const themeToggle = document.querySelector(".theme-toggle");
 const themeStorageKey = "zin-portfolio-theme";
@@ -26,8 +24,9 @@ const initialTheme = savedTheme === "dark" || savedTheme === "light"
 
 const applyTheme = (theme, persist = false) => {
   document.documentElement.dataset.theme = theme;
-  if (!themeToggle) return;
   const darkMode = theme === "dark";
+  scrollTopButton?.closest(".ios-surface")?.classList.toggle("dark", darkMode);
+  if (!themeToggle) return;
   themeToggle.setAttribute("aria-label", darkMode ? "Switch to light mode" : "Switch to dark mode");
   themeToggle.setAttribute("title", darkMode ? "Switch to light mode" : "Switch to dark mode");
   themeToggle.setAttribute("aria-pressed", String(darkMode));
@@ -85,7 +84,7 @@ if (menuToggle && navLinks && menuText) {
   });
 }
 
-if (!reduceMotion && "IntersectionObserver" in window) {
+if (!motionPreference.matches && "IntersectionObserver" in window) {
   document.documentElement.classList.add("js-reveal");
   const revealObserver = new IntersectionObserver(
     (entries, observer) => {
@@ -157,7 +156,7 @@ if (scrollTopButton) {
   scrollTopButton.addEventListener("click", () => {
     window.scrollTo({
       top: 0,
-      behavior: reduceMotion ? "auto" : "smooth",
+      behavior: motionPreference.matches ? "auto" : "smooth",
     });
   });
 
@@ -203,18 +202,57 @@ if (viewQrButton && qrModal) {
   });
 }
 
+document.querySelectorAll(".project-media img").forEach((image) => {
+  const frame = image.parentElement;
+  const showPlaceholder = () => {
+    const path = document.createElement("code");
+    path.textContent = image.dataset.src || image.getAttribute("src");
+    frame.classList.add("is-placeholder");
+    frame.replaceChildren("Add screenshot", path);
+  };
+
+  if (image.dataset.src) {
+    showPlaceholder();
+    return;
+  }
+
+  if (image.complete) {
+    if (!image.naturalWidth) showPlaceholder();
+  } else {
+    image.addEventListener("error", showPlaceholder, { once: true });
+  }
+});
+
 const projectFilters = document.querySelector(".project-filters");
 const projectCount = document.querySelector(".project-count");
 const projectCards = document.querySelectorAll("[data-project]");
 
 if (projectFilters && projectCount && projectCards.length) {
-  const buttons = projectFilters.querySelectorAll("[data-filter]");
-  const setProjectFilter = (activeButton) => {
-    const filter = activeButton.dataset.filter;
+  const buttons = [...projectFilters.querySelectorAll("[data-filter]")];
+  const indicator = document.createElement("span");
+  indicator.className = "project-filter-indicator";
+  indicator.setAttribute("aria-hidden", "true");
+  projectFilters.prepend(indicator);
+  let activeButton = buttons[0];
+
+  const moveIndicator = () => {
+    if (!activeButton) return;
+    const bounds = projectFilters.getBoundingClientRect();
+    const activeBounds = activeButton.getBoundingClientRect();
+    const x = activeBounds.left - bounds.left - projectFilters.clientLeft;
+    const y = activeBounds.top - bounds.top - projectFilters.clientTop;
+    indicator.style.width = `${activeBounds.width}px`;
+    indicator.style.height = `${activeBounds.height}px`;
+    indicator.style.transform = `translate(${x}px, ${y}px)`;
+  };
+
+  const setProjectFilter = (button) => {
+    activeButton = button;
+    const filter = button.dataset.filter;
     let visible = 0;
 
-    buttons.forEach((button) => {
-      button.setAttribute("aria-pressed", String(button === activeButton));
+    buttons.forEach((item) => {
+      item.setAttribute("aria-pressed", String(item === button));
     });
     projectCards.forEach((card) => {
       const matches = filter === "all" || card.dataset.project.split(" ").includes(filter);
@@ -222,14 +260,18 @@ if (projectFilters && projectCount && projectCards.length) {
       card.hidden = !matches;
       if (matches) visible += 1;
     });
-    projectCount.textContent = `${visible} ${visible === 1 ? "project" : "projects"} shown`;
+    projectCount.textContent = `${visible} of ${projectCards.length} projects shown`;
+    moveIndicator();
   };
+
   buttons.forEach((button) => {
     button.addEventListener("click", () => setProjectFilter(button));
   });
-  setProjectFilter(buttons[0]);
   projectFilters.hidden = false;
   projectCount.hidden = false;
+  setProjectFilter(buttons[0]);
+  window.addEventListener("resize", moveIndicator);
+  document.fonts?.ready.then(moveIndicator);
 }
 
 // Dismiss the intro as soon as resources finish, with a bounded fallback in the head.
@@ -245,7 +287,6 @@ if (document.readyState === "complete") {
 window.addEventListener("pageshow", dismissLoader);
 document.addEventListener("keydown", dismissLoader, { once: true });
 
-const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 const syncMotionPreference = () => {
   if (motionPreference.matches) {
     dismissLoader();
